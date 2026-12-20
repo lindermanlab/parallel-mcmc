@@ -9,8 +9,7 @@ from functools import partial
 import src
 from src import deer, qdeer, windowed_qdeer, elk
 
-from tensorflow_probability.substrates import jax as tfp
-tfd = tfp.distributions
+from jax.scipy.stats import norm
 
 def sigmoid_accept(x):
     zero = jax.nn.sigmoid(x) - jax.lax.stop_gradient(jax.nn.sigmoid(x)) # zero on fwd pass.
@@ -59,14 +58,12 @@ class ParallelMALA:
         logprob_nextstate, grad_nextstate = self.target_log_prob_and_grad(next_state, params["target_params"])
 
         # accept / reject
-        num = logprob_nextstate + tfd.MultivariateNormalDiag(
-            loc=next_state+step_size * grad_nextstate,
-            scale_diag=jnp.sqrt(2.0 * step_size) * jnp.ones_like(state)).log_prob(
-                state)
-        den = logprob_state + tfd.MultivariateNormalDiag(
-            loc=state+step_size * grad_state,
-            scale_diag=jnp.sqrt(2.0 * step_size) * jnp.ones_like(state)).log_prob(
-                next_state)
+        num = logprob_nextstate + norm.logpdf(
+            state, loc=next_state+step_size * grad_nextstate,
+            scale=jnp.sqrt(2.0 * step_size)).sum()
+        den = logprob_state + norm.logpdf(
+            next_state, loc=state+step_size * grad_state,
+            scale=jnp.sqrt(2.0 * step_size)).sum()
         g = sigmoid_accept(num-den-jnp.log(jr.uniform(skeys[1])))
         next_state = g*next_state + (1.0-g)*state
 
